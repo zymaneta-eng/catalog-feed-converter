@@ -1,21 +1,21 @@
 # Screenshots
 
-### підсумок тестів
+### Automated Test Suite Execution (`python -m pytest -q`)
 
-![підсумок тестів](01_tests.png)
+![Terminal output of pytest running core catalog feed converter checks (8 passed in 2.34s)](01_tests.png)
 
-### виклик API і відповідь
+### FastAPI Swagger UI: `POST /v1/feed/audit` Request & Validation Response
 
-![виклик API і відповідь](03_api_call1_post-v1-feed-audit.png)
+![Swagger UI execution of POST /v1/feed/audit validating an Azure Atelier coat item and returning HTTP 200 AuditResponse](03_api_call1_post-v1-feed-audit.png)
 
-### виклик API і відповідь
+### FastAPI Swagger UI: `POST /v1/feed/transform` Request & Normalized Offer Output
 
-![виклик API і відповідь](03_api_call2_post-v1-feed-transform.png)
+![Swagger UI execution of POST /v1/feed/transform converting a USD supplier item into a UAH MarketplaceOffer with sorted sizes and injected size chart](03_api_call2_post-v1-feed-transform.png)
 
-### документація API
+### FastAPI OpenAPI 3.1 / Swagger UI Documentation (`/docs`)
 
-![документація API](03_api_docs.png)
+![FastAPI Swagger UI overview showing Health, Catalog, and Taxonomy endpoints and Pydantic data schemas](03_api_docs.png)
 
-### довідка CLI
+### CLI Help & Export Options (`python -m catalog_feed_converter.cli --help`)
 
-![довідка CLI](04_cli_1.png)
+![Terminal output of catalog-feed-converter CLI help showing --run-demo, --storefront, --margin-pct, --export-xml, --export-csv, and --export-json](04_cli_1.png)

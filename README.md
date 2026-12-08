@@ -1,202 +1,290 @@
-# 📦 Multi-Supplier Catalog Feed Converter (`catalog-feed-converter`)
+# 📦 Multi-Supplier Catalog & YML Feed Converter (`catalog-feed-converter`)
 
 [![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)](https://fastapi.tiangolo.com)
-[![Docker](https://img.shields.io/badge/Docker-Ready-2496ED.svg)](docker-compose.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![FastAPI 0.110+](https://img.shields.io/badge/FastAPI-0.110%2B-009688.svg)](https://fastapi.tiangolo.com/)
+[![License: Proprietary Commercial](https://img.shields.io/badge/License-Proprietary%20Commercial-blue.svg)](#-commercial-licensing--deployment)
 
-A high-performance **e-commerce catalog feed transformation & ingestion service** with **FastAPI REST API**, OpenAPI/Swagger documentation, deterministic SKU generation, multi-currency wholesale-to-retail pricing recalculator, canonical size ordering, automated size-chart back-filling, and multi-format exporters for **Google Shopping XML, YML (`<yml_catalog>`), CSV, and JSON**.
+> **Public Architecture & Showcase Repository:** This repository presents the architecture, capabilities, and API/CLI previews of the commercial `catalog-feed-converter` package (`v1.1.0`). Source code is maintained privately and provided under a commercial license (see [Commercial Licensing & Deployment](#-commercial-licensing--deployment)).
+
+A dual-pipeline **e-commerce supplier catalog transformation, price-list normalization, and marketplace YML feed validation service** built with Python and FastAPI. It combines a structured multi-supplier catalog normalizer (deterministic SKU generation, FX & margin recalculation, canonical apparel size sorting, size-chart auto-injection, and per-storefront SEO differentiation) with a universal **XLSX / CSV / XML / YML price-list converter and rule validator for Prom.ua and Rozetka**, exposed via a **FastAPI REST API**, a built-in **web converter UI**, a **CLI runner**, and a serverless **Apify Actor**.
 
 ---
 
-## 🎯 Target Industry & Use Cases
+## 🎯 Who It Is For
 
-Built for **multi-brand e-commerce merchants, dropshipping aggregators, and marketplace operators** (Shopify, Prom.ua, Rozetka, Horoshop, Google Merchant Center) aggregating inventory from hundreds of suppliers:
-- **Deterministic SKU Mapping**: Generates clean internal SKUs (`Azure Atelier` + `1431` -> `AZ-1431`) and skips existing SKUs to avoid collision or duplicate listings.
-- **Dynamic FX & Margin Engine**: Converts multi-currency wholesale costs (`EUR`, `USD`, `UAH`) to target retail prices with configurable category markups.
-- **Canonical Sizing & Measurement Injection**: Auto-sorts garment sizes (`XS, S, M, L, XL`) and back-fills category size charts when suppliers omit measurements.
-- **Storefront SEO Differentiation**: Builds channel-specific titles and search keywords per storefront (`main_store`, `boutique_alpha`, `trend_hub`) to protect against duplicate content indexing penalties.
+Built for **multi-brand e-commerce merchants, dropshipping aggregators, and marketplace operators** managing heterogeneous supplier spreadsheets and XML feeds across **Prom.ua, Rozetka, and multi-storefront retail catalogs**:
+- **Normalize Raw Supplier Price Lists (`XLSX`, `CSV`, `XML`, `YML`)**: Ingest spreadsheets and XML feeds encoded in `UTF-8` or `Windows-1251` (`cp1251`) with multilingual column headers, hierarchical categories, and custom `param:` attributes.
+- **Pre-Validate Marketplace Feeds Before Import**: Catch missing mandatory tags, invalid prices, orphaned `parentId` references, category tree cycles, and duplicate offer IDs against Prom.ua and stricter Rozetka schemas before a marketplace rejects the feed.
+- **Prevent SKU Collisions & Duplicate Storefront Indexing**: Generate deterministic internal SKUs (`Azure Atelier` + `1431` -> `AZ-1431`), skip existing store SKUs, and tailor product titles and SEO keywords per storefront (`main_store`, `boutique_alpha`, `trend_hub`).
+- **Automate Multi-Currency Wholesale-to-Retail Pricing**: Convert `USD`, `EUR`, and `UAH` supplier prices using configurable FX tables and percentage markups while strictly rejecting unconfigured currency codes instead of silently assuming `1:1`.
 
 ---
 
 ## ✨ Key Features
 
-- **FastAPI REST API & Swagger UI (`/docs`)**:
-  - `POST /v1/feed/transform`: Converts batches of raw supplier records into JSON, XML, or CSV feeds.
-  - `POST /v1/feed/audit`: Validates feed health, duplicate collision detection, and missing fields without exporting.
-  - `GET /v1/feed/taxonomy`: Returns active category mapping trees, size charts, and currency exchange tables.
-  - `GET /v1/feed/sample`: Delivers realistic fashion/apparel test catalog fixtures.
-- **Multi-Format Marketplace Exporters (`exporters.py`)**:
-  - YML/XML (`<yml_catalog><shop><categories><offers>`) with parameter attributes.
-  - Standardized flat CSV export compatible with Prom, Rozetka, and Shopify import wizards.
-- **Containerized Architecture**:
-  - Production `Dockerfile`, `docker-compose.yml`, health checks, and `Makefile` automation.
+- **Structured Catalog Normalization Engine (`transformer.py`, `models.py`, `exporters.py`)**:
+  - Deterministic SKU builder (`generate_store_sku`) with batch and catalog-level deduplication (`existing_store_skus`).
+  - Multi-currency retail price calculator (`calculate_retail_price`) with configurable FX rates and per-request markup overrides.
+  - Canonical garment size ordering (`sort_sizes`: `XXS` through `3XL`) and automatic measurement back-filling from `STANDARD_SIZE_CHARTS` (`outerwear`, `knitwear`, `dresses`, `footwear`, `default`).
+  - Storefront-specific title and keyword builder (`build_storefront_seo`) and multi-format exporters (`export_offers_yml_xml`, `export_offers_csv`, `export_offers_json`, plus `parse_supplier_xml_feed`).
+- **Universal Price-List to Prom.ua / Rozetka YML Pipeline (`sources.py`, `mapping.py`, `yml.py`, `pipeline.py`)**:
+  - Auto-detects `XLSX` (`openpyxl` read-only mode), `CSV` (`csv.Sniffer` across `;`, `,`, `\t`, `|`), `YML`, and generic repeating-element `XML` (`defusedxml` hardened against XML entity expansion bombs), with automatic `UTF-8` / `cp1251` decoding.
+  - SSRF-safe remote URL fetcher (`fetch_url`) that validates DNS resolution on every redirect hop to block private/internal IPs and enforces configurable download size (`25 MB`) and timeout (`30s`) caps.
+  - Multilingual column/tag alias mapper (`map_rows`) supporting `param:` attribute columns, category path splitting (`>`, `/`, `|`, `\` separators or YML `parentId` trees), and marketplace-specific stock tags (`quantity_in_stock` for `prom`, `stock_quantity` for `rozetka`).
+- **Rule-Based YML Feed Validator (`validator.py`)**:
+  - `validate_yml()` checks XML syntax, `yml_catalog` / `shop` headers, `currencies` declarations, category tree integrity (duplicate IDs, missing `parentId`, cycle detection), offer tag completeness (`RULES["prom"]` vs. stricter `RULES["rozetka"]`), positive prices, integer stock counts, `http(s)` image URLs, and duplicate offer IDs.
+- **FastAPI REST Gateway & Built-In Web UI (`main.py`, `web/`)**:
+  - JSON/XML/CSV catalog endpoints: `GET /health`, `GET /v1/feed/sample`, `GET /v1/feed/taxonomy`, `POST /v1/feed/transform`, `POST /v1/feed/audit`.
+  - Price-list & YML endpoints: `POST /v1/yml/convert` (file upload or URL -> XML with `X-Feed-Offers` / `X-Feed-Errors` / `X-Feed-Warnings` headers, or `?format=json`) and `POST /v1/yml/validate`.
+  - Zero-dependency HTML web converter & validator (`GET /`, `GET /ru`, `POST /convert`, `POST /validate`, `GET /download/{token}`) with 30-minute in-memory download tokens (50-slot bounded cache), `schema.org` JSON-LD (`SoftwareApplication`, `FAQPage`, `HowTo`), `robots.txt`, and `sitemap.xml`.
+- **Serverless Apify Actor Support (`actor.py`)**:
+  - Fetches `sourceUrl`, runs YML conversion or `validateOnly` checks, stores `feed.yml` and `REPORT` in the Apify Key-Value Store, optionally publishes a permanent tokenless marketplace feed URL via a named Key-Value Store (`feedStoreName`), pushes row/validation issues to the dataset, and emits pay-per-event monetization events (`feed-generated`, `offer-processed`).
 
 ---
 
 ## 🏗 System Architecture
 
 ```mermaid
-flowchart TD
-    subgraph Inputs["Supplier Ingestion Channels"]
-        RAW["Raw Supplier Items\n(JSON / CSV / Telegram Drops)"]
-        SKU_SET["Existing Catalog SKUs\n(Deduplication Set)"]
+flowchart LR
+    subgraph Inputs["Supplier Inputs"]
+        JSON_IN["Structured Supplier Items\n(SupplierProductInput JSON)"]
+        FILES["Raw Price Lists & Feeds\n(XLSX / CSV / XML / YML via File or URL)"]
     end
 
-    subgraph Service["Feed Processing Gateway (src/catalog_feed_converter)"]
-        API["FastAPI REST Application\n(/v1/feed/transform & /audit)"]
-        TRANS["Feed Transformer\n(Deterministic SKU & Validation)"]
-        FX["FX & Margin Calculator\n(Currency Conversion)"]
-        SIZE["Size Normalizer &\nSize-Chart Auto-Injector"]
-        SEO["Storefront SEO Generator\n(Custom Titles & Tags)"]
+    subgraph Core["Core Processing Package (src/catalog_feed_converter)"]
+        MAIN["FastAPI Gateway & Web Router\n(main.py + web/routes.py)"]
+        TRANS["Catalog Normalizer\n(transformer.py: SKU, FX, Sizes, SEO)"]
+        SRC["Safe Fetcher & Source Parser\n(sources.py: UTF-8 / cp1251, SSRF Guard)"]
+        MAP["Alias & Category Mapper\n(mapping.py: map_rows)"]
+        YML["Prom / Rozetka YML Builder\n(yml.py: CategoryTree + build_yml)"]
+        VAL["YML Rule Validator\n(validator.py: validate_yml)"]
     end
 
-    subgraph Outputs["Destination Marketplace Feeds"]
-        XML["YML / XML Feed\n(<yml_catalog>)"]
-        CSV["Marketplace Flat CSV"]
-        JSON["Structured JSON Feed"]
+    subgraph Outputs["Exports & Integrations"]
+        EXP["Multi-Format Exporters\n(exporters.py: YML XML / CSV / JSON)"]
+        WEB_DL["Web Result Report &\n30-Min In-Memory YML Download"]
+        ACTOR["Apify Actor Runner\n(actor.py: Key-Value Store & Dataset)"]
+        CLI["CLI Demo & File Exporter\n(cli.py)"]
     end
 
-    RAW --> API
-    SKU_SET --> API
-    API --> TRANS
-    TRANS --> FX
-    TRANS --> SIZE
-    TRANS --> SEO
-    TRANS --> XML
-    TRANS --> CSV
-    TRANS --> JSON
+    JSON_IN --> MAIN
+    FILES --> MAIN
+    FILES --> ACTOR
+    MAIN --> TRANS
+    CLI --> TRANS
+    TRANS --> EXP
+    MAIN --> SRC
+    ACTOR --> SRC
+    SRC --> MAP
+    MAP --> YML
+    YML --> VAL
+    VAL --> WEB_DL
+    VAL --> ACTOR
 ```
 
 ---
 
-## 🔄 Feed Transformation & Export Flow
+## 🔄 Feed Transformation & YML Validation Flows
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    actor Client as E-Commerce Merchant / Scheduler
-    participant API as FastAPI Gateway
-    participant Trans as Feed Transformer
-    participant Exp as Exporters (XML / CSV)
+    participant C as Client (API / Web / Actor)
+    participant G as FastAPI / Pipeline (main.py / pipeline.py)
+    participant S as sources.py + mapping.py
+    participant E as transformer.py / yml.py
+    participant V as exporters.py / validator.py
 
-    Client->>API: POST /v1/feed/transform (items, output_format="xml", margin_pct=40)
-    API->>Trans: convert_supplier_feed(items, existing_skus)
-    Trans->>Trans: Generate SKUs & deduplicate against existing
-    Trans->>Trans: Apply FX currency exchange & margin markup
-    Trans->>Trans: Sort sizes & inject missing size charts
-    Trans->>Trans: Generate storefront SEO keywords
-    Trans-->>API: ConversionBatchResult (offers, audit_log)
-    API->>Exp: export_offers_yml_xml(offers)
-    Exp-->>API: Valid <?xml version="1.0"?> <yml_catalog>
-    API-->>Client: 200 OK (Content-Type: application/xml)
+    alt Structured Catalog API (POST /v1/feed/transform)
+        C->>G: TransformRequest (items, output_format, margin_pct, storefront_id, existing_skus)
+        G->>E: convert_supplier_feed(items, FeedConfig)
+        E-->>G: ConversionBatchResult (offers, audit_log)
+        G->>V: export_offers_yml_xml() / export_offers_csv() / TransformResponse
+        V-->>C: 200 OK (application/json, application/xml, or text/csv)
+    else Price-List to Marketplace YML (POST /v1/yml/convert)
+        C->>G: Upload file or source URL (target="prom" or "rozetka", markup, source_currency)
+        G->>S: fetch_url() / parse_source(), then map_rows()
+        S-->>E: Normalized FeedItem list + RowIssue list
+        E->>V: build_yml(target), then validate_yml(yml, target)
+        V-->>C: Validated yml_catalog XML + ValidationReport summary
+    end
 ```
 
 ---
 
-## 🚀 Quick Start
+## 🚀 Quick Start (Licensed Package Deployment)
 
-### 1. Local Setup
+> The commands below apply after receiving access to the licensed source package or private repository. This public repository contains architecture documentation and visual previews only.
+
+### 1. Set Up Environment & Install Dependencies
+
+From the root directory of the delivered source package:
+
 ```bash
-# Clone the repository
-git clone https://github.com/zymaneta-eng/catalog-feed-converter.git
-cd catalog-feed-converter
-
-# Create virtual environment
 python -m venv .venv
-source .venv/bin/activate  # On Windows: .venv\Scripts\activate
+# Windows PowerShell:
+.\.venv\Scripts\Activate.ps1
+# Linux / macOS:
+# source .venv/bin/activate
 
-# Install dependencies
-pip install -e .
+pip install -r requirements.txt
+pip install -e .   # installs `src/catalog_feed_converter` and the `catalog-feed-converter` CLI script
+cp .env.example .env
 ```
 
-### 2. Launching the REST Service
-```bash
-uvicorn catalog_feed_converter.main:app --reload --port 8000
-```
-Visit **Interactive Swagger Docs** at [http://localhost:8000/docs](http://localhost:8000/docs).
+*(Optional)* To run the Apify Actor entry point (`catalog_feed_converter.actor`), install the `actor` extra:
 
-### 3. Example API Request
 ```bash
-curl -X POST "http://localhost:8000/v1/feed/transform" \
+pip install -e ".[actor]"
+```
+
+### 2. Run the Multi-Supplier CLI Demo & Export Feeds
+
+```bash
+python -m catalog_feed_converter.cli --run-demo \
+  --storefront main_store \
+  --export-xml data/feeds/catalog.xml \
+  --export-csv data/feeds/catalog.csv \
+  --export-json data/feeds/catalog.json
+```
+
+Supported CLI flags (`catalog-feed-converter --help`):
+- `--run-demo` — run conversion on the built-in 5-item multi-supplier catalog fixture (`sample_data.py`) and print offer pricing plus the audit log.
+- `--storefront {main_store,boutique_alpha,trend_hub}` — select storefront SEO title and keyword profile (default: `main_store`).
+- `--margin-pct MARGIN_PCT` — override `DEFAULT_MARGIN_PCT` retail markup percentage.
+- `--export-xml XML_PATH` — write `<yml_catalog>` XML feed to disk.
+- `--export-csv CSV_PATH` — write flat marketplace CSV feed to disk.
+- `--export-json JSON_PATH` — write structured JSON offers to disk.
+
+### 3. Launch the FastAPI REST Service & Web Converter UI
+
+```bash
+uvicorn catalog_feed_converter.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+- **Web YML Converter & Validator UI**: `http://127.0.0.1:8000/` (and `/ru`)
+- **Interactive OpenAPI / Swagger UI**: `http://127.0.0.1:8000/docs`
+- **Health Probe**: `http://127.0.0.1:8000/health`
+
+Example `POST /v1/feed/transform` request:
+
+```bash
+curl -X POST "http://127.0.0.1:8000/v1/feed/transform" \
   -H "Content-Type: application/json" \
   -d '{
     "items": [
       {
         "supplier_name": "Azure Atelier",
-        "model_code": "5001",
-        "raw_title": "Wool Classic Trench Coat",
-        "wholesale_price": 2000.0,
-        "currency": "UAH",
+        "model_code": "2001",
+        "raw_title": "Wool Blend Classic Coat",
+        "wholesale_price": 100.0,
+        "currency": "USD",
         "supplier_category": "Outerwear",
-        "sizes": ["S", "M", "L"]
+        "sizes": ["M", "S", "L"],
+        "colors": ["camel"],
+        "image_urls": ["https://example.com/images/2001.jpg"]
       }
     ],
-    "output_format": "xml",
-    "margin_pct": 45.0,
-    "storefront_id": "boutique_alpha"
+    "output_format": "json",
+    "margin_pct": 35.0,
+    "storefront_id": "main_store",
+    "existing_skus": ["AZ-1431"]
   }'
 ```
 
----
+Example `POST /v1/yml/convert` price-list upload request:
 
-## 🐳 Docker Deployment
-
-Launch using Docker Compose:
 ```bash
-docker compose up -d
-```
-Service runs on port `8000` with active health check `/health`.
-
----
-
-## 🧪 Testing & Quality Assurance
-
-Run test suite:
-```bash
-pytest tests/ -v
+curl -X POST "http://127.0.0.1:8000/v1/yml/convert?format=json" \
+  -F "file=@supplier_pricelist.xlsx" \
+  -F "target=rozetka" \
+  -F "source_currency=USD" \
+  -F "markup=25"
 ```
 
-Run code formatting and style checks:
+### 4. Containerized Deployment (Docker Compose)
+
 ```bash
-ruff check .
+docker compose up -d --build
 ```
+
+Binds `127.0.0.1:${WEB_PORT:-8000}:8000` with an active `/health` check (`Dockerfile` runs as non-root `app` user on `python:3.12-slim`; an optional `docker-compose.tunnel.yml` overlay is included in the package for Cloudflare Tunnel ingress).
 
 ---
 
-## 📄 License
-This project is licensed under the [MIT License](LICENSE).
+## ⚙️ Configuration (`.env`)
 
+| Variable | Code Default | Description |
+|----------|--------------|-------------|
+| `TARGET_CURRENCY` | `UAH` | Target retail currency code written to converted offers and `<currencies>`. |
+| `DEFAULT_MARGIN_PCT` | `35.0` | Default retail markup percentage applied by `convert_supplier_feed()`. |
+| `FX_RATES` | `UAH:1.0,USD:41.5,EUR:45.0` | Comma-separated `CURRENCY:RATE` conversion table to `TARGET_CURRENCY`. |
+| `FEED_OUTPUT_DIR` | `data/feeds` | Default output directory path (`FeedConfig.output_dir`). |
+| `SHOP_NAME` | `My Shop` | Store `<name>` written inside `<shop>` of generated YML feeds. |
+| `SHOP_COMPANY` | `""` (falls back to `SHOP_NAME`) | Legal company `<company>` written inside `<shop>` of generated YML feeds. |
+| `SHOP_URL` | `""` | Storefront `<url>` written inside `<shop>` when provided. |
+| `YML_MARKUP_PCT` | `0.0` | Default percentage markup added to prices in the YML price-list converter (`yml.py`). |
+| `DEFAULT_CATEGORY` | Localized `"Other"` label | Fallback category assigned to price-list rows without a category column. |
+| `MAX_DOWNLOAD_MB` | `25.0` | Maximum allowed file upload or remote URL download size in megabytes. |
+| `DOWNLOAD_TIMEOUT_SEC` | `30.0` | HTTP timeout in seconds when fetching a supplier price list or YML feed by URL. |
+| `SITE_URL` | `http://localhost:8000` | Public base URL used for canonical links, `hreflang`, `robots.txt`, and `sitemap.xml`. |
+| `WEB_FREE_OFFERS` | `1000` | Maximum offers allowed per web UI conversion before displaying the Apify Actor notice. |
+| `APIFY_ACTOR_URL` | `""` | Optional Apify Store URL linked when a web conversion exceeds `WEB_FREE_OFFERS`. |
+| `OG_IMAGE_URL` | `""` | Optional OpenGraph preview image URL for the web landing pages. |
+
+---
+
+## 🖥 Sample CLI Output
+
+```text
+$ python -m catalog_feed_converter.cli --run-demo
+=== Catalog Feed Converter (main_store) ===
+Input Supplier Items: 5 | Imported: 4 | Skipped Existing SKUs: 1 | Rejected: 0
+
+  AZ-1431  | 1850.00 UAH ->  2497.50 UAH | Sizes: S, M, L, XL    | Double-Breasted Autumn Wool Trench Coat (Camel, Graphite) (AZ-1431)
+  NO-809   |   42.00 USD ->  2353.05 UAH | Sizes: XS, S, M, L    | Oversized Merino Cable-Knit Cardigan (Ivory, Forest Green) (NO-809)
+  MI-552   |   58.00 EUR ->  3523.50 UAH | Sizes: S, M, L        | Pleated Midi Silk-Blend Evening Dress (Emerald, Midnight Blue) (MI-552)
+  ST-310   | 1450.00 UAH ->  1957.50 UAH | Sizes: 38, 39, 40, 41 | Chelsea Leather Ankle Boots (Espresso Brown) (ST-310)
+
+--- Feed Audit Log ---
+  [SKIPPED_EXISTING] AZ-1200  (Azure Atelier): SKU 'AZ-1200' already exists in target store catalog; skipped to prevent duplicate.
+  [IMPORTED        ] AZ-1431  (Azure Atelier): Converted & priced at 2497.50 UAH.
+  [IMPORTED        ] NO-809   (Nordic Knit): Converted & priced at 2353.05 UAH.
+  [IMPORTED        ] MI-552   (Milano Linea): Converted & priced at 3523.50 UAH.
+  [WARNING         ] ST-310   (StepForward Footwear): Offer has no image_urls attached; placeholder recommended before publishing.
+  [IMPORTED        ] ST-310   (StepForward Footwear): Converted & priced at 1957.50 UAH.
+```
+
+---
+
+## 🧪 Running Tests & Linter
+
+The automated test suite (`30` tests across `tests/test_transformer_and_exporters.py`, `tests/test_yml_pipeline.py`, and `tests/test_swagger_examples.py`) covers SKU deduplication, FX pricing, CSV/XLSX/YML parsing (`UTF-8` & `cp1251`), XML bomb rejection, SSRF private-IP blocking, Prom.ua vs. Rozetka validation rules, FastAPI/web routes, OpenAPI schema examples, and Apify Actor jobs:
+
+```bash
+pytest -v
+ruff check src tests
+```
+
+---
+
+## 📌 Known Limitations
+
+- **Legacy `.xls` Workbooks**: Binary Excel 97–2003 `.xls` files are explicitly rejected with a prompt to save the price list as `.xlsx` or `.csv`.
+- **Ephemeral Web Downloads**: The web UI processes uploads in memory without a database; generated YML download tokens expire after 30 minutes (or after 50 concurrent conversion slots rotate). For scheduled recurring refreshes and permanent feed URLs, use the REST API, CLI cron jobs, or the Apify Actor (`feedStoreName`).
 
 ---
 
 ## 🖼️ User Interface & System Preview
 
-*Interactive operational view and real-time telemetry dashboard.*
+*Captured directly from the FastAPI Swagger/OpenAPI interface, CLI runner, and pytest verification suite.*
 
-```
-+------------------------------------------------------------------------------------+
-|  CATALOG FEED CONVERTER -- PRODUCTION COCKPIT                            |
-+------------------------------------------------------------------------------------+
-|  Status: HEALTHY (P99 < 35ms)  |  Workers: 4 Active  |  Zero Data Loss: 100.0%    |
-|                                                                                    |
-|  [ Live Ingestion Stream ]           [ Pipeline Health & Automated Audits ]        |
-|  * Event Rate: 1,500 ops/sec         * Schema Validation: PASS (Pydantic v2)      |
-|  * Memory Footprint: 92 MB           * Dead-Letter Isolation: 0 Unhandled         |
-|  * P99 Processing: 28 ms             * Storage Tier: SQLite / PostgreSQL / DuckDB  |
-|                                                                                    |
-|  [ View Detailed Telemetry -> ]      [ Export Audited Data (.csv / .json) -> ]     |
-+------------------------------------------------------------------------------------+
-```
+![FastAPI Swagger UI overview showing Health, Catalog, and Taxonomy endpoints and Pydantic schemas](screenshots/03_api_docs.png)
 
-![документація API](screenshots/03_api_docs.png)
+![Swagger UI execution of POST /v1/feed/transform returning normalized MarketplaceOffer JSON](screenshots/03_api_call2_post-v1-feed-transform.png)
 
-![підсумок тестів](screenshots/01_tests.png)
+![CLI help output showing --run-demo, --storefront, --margin-pct, and XML/CSV/JSON export flags](screenshots/04_cli_1.png)
 
-![довідка CLI](screenshots/04_cli_1.png)
-
-Усі скріншоти (5): [screenshots/](screenshots/README.md)
-
+All screenshots (5): [screenshots/](screenshots/README.md)
 
 ---
 
@@ -208,4 +296,4 @@ The core engine is closed-source proprietary software available for **commercial
 - **Direct Email:** [`zymaneta@gmail.com`](mailto:zymaneta@gmail.com)
 - **GitHub:** [@zymaneta-eng](https://github.com/zymaneta-eng)
 - **Turnkey Integration:** Full setup with your existing infrastructure, custom business rules, and SLA monitoring within 48–72 hours.
-- **SLA & Response:** Inquiries are reviewed and answered within 2–4 business hours.
+- **SLA & Response:** Enterprise inquiries are reviewed and answered within 2–4 business hours.
